@@ -1,0 +1,211 @@
+"""Genetic Algorithm optimizer for honeypot placement under budget constraints."""
+
+import random
+from typing import Dict, List, Any, Tuple, Optional
+from app.core.fitness import evaluate_placement_fitness
+
+
+def repair_chromosome(
+    chromosome: List[int],
+    budget: int,
+    rng: random.Random,
+) -> List[int]:
+    """Exact budget repair operator.
+    
+    In combinatorial subset-selection under a fixed budget k, crossover and mutation
+    inevitably produce individuals with sum(x_v) != k.
+    This repair operator enforces sum(x_v) == k exactly:
+    - If sum > k: randomly flips excess 1-bits to 0.
+    - If sum < k: randomly flips deficit 0-bits to 1.
+    This guarantees all explored chromosomes reside in the feasible solution space.
+    """
+    repaired = list(chromosome)
+    current_active = sum(repaired)
+
+    if current_active > budget:
+        # Excess honeypots: randomly select and disable
+        active_indices = [i for i, bit in enumerate(repaired) if bit == 1]
+        excess_count = current_active - budget
+        to_flip = rng.sample(active_indices, excess_count)
+        for idx in to_flip:
+            repaired[idx] = 0
+    elif current_active < budget:
+        # Deficit honeypots: randomly select and activate
+        inactive_indices = [i for i, bit in enumerate(repaired) if bit == 0]
+        deficit_count = min(budget - current_active, len(inactive_indices))
+        to_flip = rng.sample(inactive_indices, deficit_count)
+        for idx in to_flip:
+            repaired[idx] = 1
+
+    return repaired
+
+
+def initialize_population(
+    pop_size: int,
+    num_nodes: int,
+    budget: int,
+    rng: random.Random,
+) -> List[List[int]]:
+    """Initializes population with valid binary chromosomes having exactly `budget` ones."""
+    population: List[List[int]] = []
+    for _ in range(pop_size):
+        chromosome = [0] * num_nodes
+        chosen_indices = rng.sample(range(num_nodes), min(budget, num_nodes))
+        for idx in chosen_indices:
+            chromosome[idx] = 1
+        population.append(chromosome)
+    return population
+
+
+def tournament_selection(
+    population: List[List[int]],
+    fitnesses: List[float],
+    tournament_size: int,
+    rng: random.Random,
+) -> List[int]:
+    """Selects the best individual from a random tournament subset."""
+    selected_indices = rng.sample(range(len(population)), tournament_size)
+    best_idx = max(selected_indices, key=lambda idx: fitnesses[idx])
+    return list(population[best_idx])
+
+
+def uniform_crossover(
+    parent1: List[int],
+    parent2: List[int],
+    crossover_rate: float,
+    budget: int,
+    rng: random.Random,
+) -> Tuple[List[int], List[int]]:
+    """Performs uniform crossover between two parents, followed by budget repair."""
+    if rng.random() > crossover_rate:
+        return list(parent1), list(parent2)
+
+    child1 = []
+    child2 = []
+    for b1, b2 in zip(parent1, parent2):
+        if rng.random() < 0.5:
+            child1.append(b1)
+            child2.append(b2)
+        else:
+            child1.append(b2)
+            child2.append(b1)
+
+    child1 = repair_chromosome(child1, budget, rng)
+    child2 = repair_chromosome(child2, budget, rng)
+    return child1, child2
+
+
+def bit_flip_mutation(
+    chromosome: List[int],
+    mutation_rate: float,
+    budget: int,
+    rng: random.Random,
+) -> List[int]:
+    """Mutates bits with probability mutation_rate, followed by budget repair."""
+    mutated = []
+    has_mutated = False
+    for bit in chromosome:
+        if rng.random() < mutation_rate:
+            mutated.append(1 - bit)
+            has_mutated = True
+        else:
+            mutated.append(bit)
+
+    if has_mutated:
+        return repair_chromosome(mutated, budget, rng)
+    return mutated
+
+
+def run_genetic_algorithm(
+    topology_data: Dict[str, Any],
+    attack_paths: List[Dict[str, Any]],
+    budget: int,
+    population_size: int = 50,
+    generations: int = 50,
+    mutation_rate: float = 0.05,
+    crossover_rate: float = 0.8,
+    tournament_size: int = 3,
+    elitism_count: int = 2,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Runs Genetic Algorithm optimization to find optimal honeypot placement."""
+    rng = random.Random(seed)
+    nodes = topology_data["nodes"]
+    num_nodes = len(nodes)
+    node_ids = [str(n["id"]) for n in nodes]
+
+    if budget <= 0 or budget > num_nodes:
+        raise ValueError(f"Budget {budget} must be between 1 and {num_nodes}.")
+
+    # 1. Initialize feasible population
+    population = initialize_population(population_size, num_nodes, budget, rng)
+    
+    fitness_history: List[Dict[str, Any]] = []
+    best_overall_fitness = -1.0
+    best_overall_chromosome: List[int] = []
+
+    # 2. Generational evolution loop
+    for gen in range(generations):
+        # Evaluate fitness for all individuals
+        fitnesses = [
+            evaluate_placement_fitness(ind, topology_data, attack_paths, budget)
+            for ind in population
+        ]
+
+        # Find best in current generation
+        gen_best_fitness = max(fitnesses)
+        gen_best_idx = fitnesses.index(gen_best_fitness)
+        gen_best_chromosome = population[gen_best_idx]
+
+        if gen_best_fitness > best_overall_fitness:
+            best_overall_fitness = gen_best_fitness
+            best_overall_chromosome = list(gen_best_chromosome)
+
+        fitness_history.append({
+            "generation": gen + 1,
+            "best_fitness": round(gen_best_fitness, 6),
+            "avg_fitness": round(sum(fitnesses) / len(fitnesses), 6),
+        })
+
+        # 3. Elitism: preserve top-N individuals
+        sorted_indices = sorted(range(len(population)), key=lambda i: fitnesses[i], reverse=True)
+        new_population = [list(population[i]) for i in sorted_indices[:elitism_count]]
+
+        # 4. Produce offspring for remainder of population
+        while len(new_population) < population_size:
+            parent1 = tournament_selection(population, fitnesses, tournament_size, rng)
+            parent2 = tournament_selection(population, fitnesses, tournament_size, rng)
+
+            child1, child2 = uniform_crossover(parent1, parent2, crossover_rate, budget, rng)
+            child1 = bit_flip_mutation(child1, mutation_rate, budget, rng)
+            child2 = bit_flip_mutation(child2, mutation_rate, budget, rng)
+
+            new_population.append(child1)
+            if len(new_population) < population_size:
+                new_population.append(child2)
+
+        population = new_population
+
+    # Extract chosen honeypot node IDs
+    best_honeypot_ids = [
+        node_ids[i] for i, bit in enumerate(best_overall_chromosome) if bit == 1
+    ]
+
+    return {
+        "algorithm": "GA",
+        "budget": budget,
+        "best_fitness": round(best_overall_fitness, 6),
+        "best_placement": best_honeypot_ids,
+        "best_chromosome": best_overall_chromosome,
+        "fitness_history": fitness_history,
+        "generations_completed": generations,
+        "parameters": {
+            "population_size": population_size,
+            "generations": generations,
+            "mutation_rate": mutation_rate,
+            "crossover_rate": crossover_rate,
+            "tournament_size": tournament_size,
+            "elitism_count": elitism_count,
+            "seed": seed,
+        },
+    }

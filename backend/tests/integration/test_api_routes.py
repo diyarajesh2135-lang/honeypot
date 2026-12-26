@@ -1,0 +1,141 @@
+"""Integration tests for all FastAPI REST API endpoints."""
+
+import pytest
+from fastapi.testclient import TestClient
+from app.main import app
+from app.db.session import init_db
+
+# Initialize database
+init_db()
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health_endpoint(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+
+
+def test_ids_model_status_endpoint(client):
+    response = client.get("/api/ids-model/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert "trained" in data
+    assert data["trained"] is True
+    assert "metrics" in data
+    assert data["metrics"]["accuracy"] > 0.90
+
+
+def test_topology_generate_and_get(client):
+    # 1. Generate topology
+    gen_res = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 20, "seed": 42, "graph_type": "barabasi_albert", "m": 2},
+    )
+    assert gen_res.status_code == 201
+    topo = gen_res.json()
+    assert topo["num_nodes"] == 20
+    assert len(topo["nodes"]) == 20
+    topo_id = topo["id"]
+
+    # 2. Retrieve topology
+    get_res = client.get(f"/api/topology/{topo_id}")
+    assert get_res.status_code == 200
+    retrieved = get_res.json()
+    assert retrieved["id"] == topo_id
+    assert retrieved["num_nodes"] == 20
+
+    # 3. 404 for invalid ID
+    not_found = client.get("/api/topology/non_existent_id_123")
+    assert not_found.status_code == 404
+
+
+def test_attack_simulation_endpoint(client):
+    # Generate a topology first
+    gen_res = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 15, "seed": 42, "graph_type": "barabasi_albert", "m": 2},
+    )
+    topo_id = gen_res.json()["id"]
+
+    # Request attack simulation
+    sim_res = client.get(f"/api/attack-simulation/{topo_id}?num_paths=6")
+    assert sim_res.status_code == 200
+    sim_data = sim_res.json()
+    assert sim_data["topology_id"] == topo_id
+    assert len(sim_data["paths"]) == 6
+
+
+def test_optimize_and_experiments_flow(client):
+    # Generate topology
+    gen_res = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 20, "seed": 42, "graph_type": "barabasi_albert", "m": 2},
+    )
+    topo_id = gen_res.json()["id"]
+
+    # 1. Error case: budget > num_nodes
+    err_res = client.post(
+        "/api/optimize",
+        json={"topology_id": topo_id, "budget": 25, "population_size": 20, "generations": 10},
+    )
+    assert err_res.status_code == 400
+
+    # 2. Valid GA optimization run
+    opt_res = client.post(
+        "/api/optimize",
+        json={
+            "topology_id": topo_id,
+            "budget": 3,
+            "population_size": 25,
+            "generations": 15,
+            "mutation_rate": 0.05,
+            "crossover_rate": 0.8,
+            "seed": 42,
+        },
+    )
+    assert opt_res.status_code == 200
+    opt_data = opt_res.json()
+    assert opt_data["algorithm"] == "GA"
+    assert opt_data["budget"] == 3
+    assert len(opt_data["best_placement"]) == 3
+    assert len(opt_data["fitness_history"]) == 15
+    assert "baseline_comparison" in opt_data
+    exp_id = opt_data["experiment_id"]
+
+    # 3. List experiments
+    list_res = client.get("/api/experiments")
+    assert list_res.status_code == 200
+    exps = list_res.json()
+    assert any(e["id"] == exp_id for e in exps)
+
+    # 4. Get specific experiment
+    detail_res = client.get(f"/api/experiments/{exp_id}")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert detail["id"] == exp_id
+    assert detail["budget"] == 3
+
+
+def test_baselines_endpoint(client):
+    # Generate topology
+    gen_res = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 18, "seed": 42, "graph_type": "barabasi_albert", "m": 2},
+    )
+    topo_id = gen_res.json()["id"]
+
+    res = client.post(
+        "/api/baselines/run",
+        json={"topology_id": topo_id, "budget": 3, "method": "all", "num_trials": 20},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert "random" in data["results"]
+    assert "degree" in data["results"]

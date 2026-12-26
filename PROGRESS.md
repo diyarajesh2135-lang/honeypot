@@ -1,0 +1,53 @@
+# Optimal Honeypot Placement - Project Progress Tracker
+
+## Requirement & Phase Checklist
+
+- [x] **Phase 0: Workspace Setup & Scaffolding**
+  - [x] Initialize directory tree and `.gitkeep` files
+  - [x] Configure `.gitignore` and `.env.example`
+  - [x] Set up Python requirements and environment
+  - [x] Set up Node.js / Vite / React scaffolding
+- [x] **Phase 1: Backend Foundation**
+  - [x] `backend/app/config.py` settings
+  - [x] `backend/app/db/session.py` and `backend/app/db/models.py`
+  - [x] Minimal FastAPI app with `/health` endpoint
+  - [x] Smoke test backend server
+- [x] **Phase 2: Dataset Acquisition & Preprocessing (CICIDS2017)**
+  - [x] Check / download CICIDS2017 dataset (`MachineLearningCSV.zip` from Hugging Face mirror)
+  - [x] `backend/scripts/preprocess_data.py`: clean, handle Inf/NaN, stratified split, scale (188,194 samples, 70 features)
+  - [x] Verify `backend/data/processed/train.parquet` (150,555 samples) and `test.parquet` (37,639 samples)
+- [x] **Phase 3: IDS Classifier Training**
+  - [x] `backend/app/core/ids_classifier.py`
+  - [x] `backend/scripts/train_model.py`: RandomForest on CICIDS2017 flow features
+  - [x] Save `backend/models/ids_model.pkl` and honest `metrics.json` (99.76% Acc, 0.9998 ROC-AUC)
+  - [x] Unit test classifier inference and probability bounds
+- [x] **Phase 4: Network Topology & Attack-Path Simulation**
+  - [x] `backend/app/core/network_topology.py` (NetworkX Barabási-Albert / Watts-Strogatz / Erdős-Rényi)
+  - [x] `backend/app/core/attack_simulation.py` (Entry -> Target paths, normalized weights)
+  - [x] Unit tests for topology and simulated attack paths
+- [x] **Phase 5: Fitness Function, GA Optimizer & Baselines**
+  - [x] `backend/app/core/fitness.py` with exact formula $P_{\text{detect}}(p) = 1 - \prod_{v \in p} (1 - x_v \cdot d_v)$
+  - [x] Unit test with hand-computed 3-node graph (exact 0.500000 match)
+  - [x] `backend/app/core/ga_optimizer.py` with binary chromosome and exact budget repair operator
+  - [x] `backend/app/core/baselines.py` (Random baseline with 100 trials mean/std, Highest-degree baseline)
+  - [x] Unit tests for GA repair operator, baselines, and convergence
+- [x] **Phase 6: REST API & Persistence**
+  - [x] Pydantic schemas in `backend/app/schemas/`
+  - [x] Routes: `topology.py`, `ids_model.py`, `attack_sim.py`, `optimize.py`, `baselines.py`, `experiments.py`
+  - [x] API integration tests with pytest and TestClient
+- [x] **Phase 7: Frontend Application**
+  - [x] Vite + React setup with Cyber Dark CSS design system
+  - [x] `GraphCanvas.jsx` with Cytoscape.js (nodes, honeypots, entry/targets, attack paths, layout options, zoom)
+  - [x] `NetworkConfig.jsx` & `GAControls.jsx` (graph config, GA params, run action)
+  - [x] `AnalyticsDashboard.jsx` (Recharts generational curve & baseline comparison)
+  - [x] `IDSMetricsCard.jsx` (Real CICIDS2017 metrics, 2x2 confusion matrix)
+  - [x] `ExperimentHistory.jsx` (Past optimization runs with graph load and JSON export)
+- [x] **Phase 8: Full-Stack Integration**
+  - [x] CORS configuration and Vite proxy API wiring
+  - [x] Full user journey test (Generate -> Model -> Optimize -> Visualize -> Compare)
+- [x] **Phase 9: Automated Testing & Verification**
+  - [x] Run full pytest suite (`pytest -v`: 21/21 passed)
+  - [x] Frontend build test (`npm run build`: successful)
+  - [x] End-to-end API and proxy verification
+- [x] **Phase 10: Documentation & Walkthrough**
+  - [x] Comprehensive `walkthrough.md` with architecture, setup, and results

@@ -72,5 +72,29 @@ Results, 20 seeds each, mean fitness (higher is better):
   monotone submodular, so greedy is near-optimal; the GA's advantage here is its flexibility (it could
   handle non-submodular costs or constraints), not accuracy on this objective.
 
+## Constrained mode: node costs and honeypot overlap
+Opt-in (the REST API and UI still use the plain count budget). Each node gets a deployment cost 1-5
+(higher for hubs), the budget becomes a total cost, and an overlap penalty `rho` weakens honeypots
+that sit next to each other: `d_eff(v) = d_v * (1 - rho * active_neighbours / degree)`. This makes the
+objective non-monotone and non-submodular, so greedy loses its (1 - 1/e) guarantee.
+```bash
+python -m scripts.run_evaluation --seeds 15 --nodes 50 --cost-budget 10 --overlap 0.5
+python -m scripts.run_evaluation --seeds 12 --nodes 16 --cost-budget 8 --overlap 0.9 --exact
+```
+The GA can also be seeded with a greedy solution (`initial_placements=`), which with elitism means it
+never ends worse than greedy.
+
+| setting (mean fitness) | GA | GA seeded with greedy | greedy | degree | random | exact |
+|---|---|---|---|---|---|---|
+| 50 nodes, cost 10, rho 0.5 (20 seeds) | 0.944 | - | 0.944 | 0.740 | 0.246 | - |
+| 16 nodes, cost 8, rho 0.9 (12 seeds) | 0.967 | - | 0.967 | 0.815 | 0.563 | 0.967 |
+| 100 nodes Watts-Strogatz, 40 paths, cost 12, rho 0.9 (15 seeds) | 0.970 | 0.981 | 0.979 | 0.456 | 0.254 | - |
+
+Honest reading: on small and medium instances GA = greedy = optimum. On the largest instance the plain
+GA is significantly **worse** than greedy (p = 0.003: it is under-searching 100 nodes in 80 generations),
+and the greedy-seeded GA is better than the plain GA (p < 1e-4) and matches or slightly beats greedy
+(3 wins, 12 ties, 0 losses; p = 0.11, not significant). So a GA only pays off here as a refinement on top of a
+good constructive heuristic, and larger or harder instances are needed to show a real edge.
+
 ## Known limitations
 See [ROADMAP.md](ROADMAP.md).

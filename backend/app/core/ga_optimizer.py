@@ -1,7 +1,7 @@
 """Genetic Algorithm optimizer for honeypot placement under budget constraints."""
 
 import random
-from typing import Dict, List, Any, Tuple, Optional
+from typing import Callable, Dict, List, Any, Tuple, Optional
 from app.core.fitness import evaluate_placement_fitness
 
 
@@ -40,6 +40,30 @@ def repair_chromosome(
     return repaired
 
 
+def repair_chromosome_cost(
+    chromosome: List[int],
+    costs: List[float],
+    cost_budget: float,
+    rng: random.Random,
+) -> List[int]:
+    """Cost-budget repair: drop random honeypots until feasible, then randomly fill leftover budget."""
+    repaired = list(chromosome)
+    active = [i for i, bit in enumerate(repaired) if bit == 1]
+    rng.shuffle(active)
+    total = sum(costs[i] for i in active)
+    while total > cost_budget + 1e-9 and active:
+        i = active.pop()
+        repaired[i] = 0
+        total -= costs[i]
+    inactive = [i for i, bit in enumerate(repaired) if bit == 0]
+    rng.shuffle(inactive)
+    for i in inactive:
+        if total + costs[i] <= cost_budget + 1e-9:
+            repaired[i] = 1
+            total += costs[i]
+    return repaired
+
+
 def initialize_population(
     pop_size: int,
     num_nodes: int,
@@ -75,6 +99,7 @@ def uniform_crossover(
     crossover_rate: float,
     budget: int,
     rng: random.Random,
+    repair_fn: Optional[Callable[[List[int]], List[int]]] = None,
 ) -> Tuple[List[int], List[int]]:
     """Performs uniform crossover between two parents, followed by budget repair."""
     if rng.random() > crossover_rate:
@@ -90,8 +115,11 @@ def uniform_crossover(
             child1.append(b2)
             child2.append(b1)
 
-    child1 = repair_chromosome(child1, budget, rng)
-    child2 = repair_chromosome(child2, budget, rng)
+    if repair_fn is None:
+        child1 = repair_chromosome(child1, budget, rng)
+        child2 = repair_chromosome(child2, budget, rng)
+    else:
+        child1, child2 = repair_fn(child1), repair_fn(child2)
     return child1, child2
 
 
@@ -100,6 +128,7 @@ def bit_flip_mutation(
     mutation_rate: float,
     budget: int,
     rng: random.Random,
+    repair_fn: Optional[Callable[[List[int]], List[int]]] = None,
 ) -> List[int]:
     """Mutates bits with probability mutation_rate, followed by budget repair."""
     mutated = []
@@ -112,6 +141,8 @@ def bit_flip_mutation(
             mutated.append(bit)
 
     if has_mutated:
+        if repair_fn is not None:
+            return repair_fn(mutated)
         return repair_chromosome(mutated, budget, rng)
     return mutated
 
@@ -127,19 +158,51 @@ def run_genetic_algorithm(
     tournament_size: int = 3,
     elitism_count: int = 2,
     seed: int = 42,
+    cost_budget: Optional[float] = None,
+    overlap_penalty: float = 0.0,
+    initial_placements: Optional[List[List[str]]] = None,
 ) -> Dict[str, Any]:
-    """Runs Genetic Algorithm optimization to find optimal honeypot placement."""
+    """Runs Genetic Algorithm optimization to find optimal honeypot placement.
+
+    With cost_budget set, the constraint is Sum(cost_v * x_v) <= cost_budget (node["cost"]) and
+    `budget` is ignored; overlap_penalty is forwarded to the fitness function.
+
+    initial_placements: optional lists of node IDs (e.g. a greedy solution) injected into the
+    initial population (after repair). With elitism this makes the GA a memetic refinement:
+    it can never end worse than the best injected placement.
+    """
     rng = random.Random(seed)
     nodes = topology_data["nodes"]
     num_nodes = len(nodes)
     node_ids = [str(n["id"]) for n in nodes]
 
-    if budget <= 0 or budget > num_nodes:
+    constrained = cost_budget is not None
+    if not constrained and (budget <= 0 or budget > num_nodes):
         raise ValueError(f"Budget {budget} must be between 1 and {num_nodes}.")
 
-    # 1. Initialize feasible population
-    population = initialize_population(population_size, num_nodes, budget, rng)
+    repair_fn: Optional[Callable[[List[int]], List[int]]] = None
+    if constrained:
+        costs = [float(n.get("cost", 1.0)) for n in nodes]
+        if min(costs) > cost_budget:
+            raise ValueError("cost_budget is smaller than the cheapest honeypot.")
+        repair_fn = lambda c: repair_chromosome_cost(c, costs, cost_budget, rng)  # noqa: E731
+        population = [repair_fn([0] * num_nodes) for _ in range(population_size)]
+    else:
+        # 1. Initialize feasible population
+        population = initialize_population(population_size, num_nodes, budget, rng)
     
+    if initial_placements:
+        index = {nid: i for i, nid in enumerate(node_ids)}
+        for k, placement in enumerate(initial_placements[:population_size]):
+            chrom = [0] * num_nodes
+            for nid in placement:
+                chrom[index[str(nid)]] = 1
+            if repair_fn is not None:
+                chrom = repair_fn(chrom)
+            else:
+                chrom = repair_chromosome(chrom, budget, rng)
+            population[k] = chrom
+
     fitness_history: List[Dict[str, Any]] = []
     best_overall_fitness = -1.0
     best_overall_chromosome: List[int] = []
@@ -148,7 +211,10 @@ def run_genetic_algorithm(
     for gen in range(generations):
         # Evaluate fitness for all individuals
         fitnesses = [
-            evaluate_placement_fitness(ind, topology_data, attack_paths, budget)
+            evaluate_placement_fitness(
+                ind, topology_data, attack_paths, budget,
+                cost_budget=cost_budget, overlap_penalty=overlap_penalty,
+            )
             for ind in population
         ]
 
@@ -176,9 +242,9 @@ def run_genetic_algorithm(
             parent1 = tournament_selection(population, fitnesses, tournament_size, rng)
             parent2 = tournament_selection(population, fitnesses, tournament_size, rng)
 
-            child1, child2 = uniform_crossover(parent1, parent2, crossover_rate, budget, rng)
-            child1 = bit_flip_mutation(child1, mutation_rate, budget, rng)
-            child2 = bit_flip_mutation(child2, mutation_rate, budget, rng)
+            child1, child2 = uniform_crossover(parent1, parent2, crossover_rate, budget, rng, repair_fn)
+            child1 = bit_flip_mutation(child1, mutation_rate, budget, rng, repair_fn)
+            child2 = bit_flip_mutation(child2, mutation_rate, budget, rng, repair_fn)
 
             new_population.append(child1)
             if len(new_population) < population_size:
@@ -207,5 +273,7 @@ def run_genetic_algorithm(
             "tournament_size": tournament_size,
             "elitism_count": elitism_count,
             "seed": seed,
+            "cost_budget": cost_budget,
+            "overlap_penalty": overlap_penalty,
         },
     }

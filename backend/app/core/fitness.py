@@ -1,6 +1,6 @@
 """Fitness function for honeypot placement optimization."""
 
-from typing import Dict, List, Any, Sequence, Union
+from typing import Dict, List, Any, Optional, Sequence, Union
 
 
 def compute_path_detection_probability(
@@ -26,11 +26,21 @@ def evaluate_placement_fitness(
     topology_data: Dict[str, Any],
     attack_paths: List[Dict[str, Any]],
     budget: int,
+    cost_budget: Optional[float] = None,
+    overlap_penalty: float = 0.0,
 ) -> float:
     """Evaluates the fitness of a candidate honeypot placement.
     
     Fitness(x) = Sum_p (w_p * P_detect(p))
     subject to Sum(x_v) <= budget
+
+    Optional constrained mode (defaults reproduce the original behaviour):
+    - cost_budget: replaces the count limit with Sum(cost_v * x_v) <= cost_budget,
+      where cost_v is node["cost"] (default 1.0).
+    - overlap_penalty (rho in [0, 1]): clustered honeypots weaken each other, e.g. a
+      compromised neighbour reveals the fingerprint. For an active node v:
+      d_eff(v) = d_v * (1 - rho * (active neighbours of v / degree of v)).
+      This makes the objective non-monotone and non-submodular, so greedy loses its guarantee.
     
     Accepts placement either as:
     - Binary list/tuple of length num_nodes [0, 1, 0, ...]
@@ -55,15 +65,35 @@ def evaluate_placement_fitness(
             placement_map = {nid: 1 if nid in active_set else 0 for nid in node_ids}
 
     # 2. Check budget constraint
-    active_count = sum(placement_map.values())
-    if active_count > budget:
-        # Severe penalty for violating the hard budget constraint
-        return 0.0
+    if cost_budget is None:
+        active_count = sum(placement_map.values())
+        if active_count > budget:
+            # Severe penalty for violating the hard budget constraint
+            return 0.0
+    else:
+        total_cost = sum(
+            float(n.get("cost", 1.0)) for n in nodes if placement_map.get(str(n["id"]), 0)
+        )
+        if total_cost > cost_budget + 1e-9:
+            return 0.0
 
     # 3. Retrieve detection capabilities d_v
     detection_capabilities: Dict[str, float] = {
         str(n["id"]): float(n.get("d_v", 0.75)) for n in nodes
     }
+
+    if overlap_penalty > 0.0:
+        neighbours: Dict[str, set] = {nid: set() for nid in node_ids}
+        for e in topology_data.get("edges", []):
+            u, v = str(e["source"]), str(e["target"])
+            if u in neighbours and v in neighbours:
+                neighbours[u].add(v)
+                neighbours[v].add(u)
+        for nid in node_ids:
+            if placement_map.get(nid, 0) and neighbours[nid]:
+                active_nb = sum(placement_map.get(m, 0) for m in neighbours[nid])
+                frac = active_nb / len(neighbours[nid])
+                detection_capabilities[nid] *= (1.0 - overlap_penalty * frac)
 
     # 4. Compute weighted expected detection probability across all paths
     total_fitness = 0.0

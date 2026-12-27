@@ -64,6 +64,46 @@ def repair_chromosome_cost(
     return repaired
 
 
+def swap_local_search(
+    chromosome: List[int],
+    evaluate: Callable[[List[int]], float],
+    max_passes: int = 3,
+) -> Tuple[List[int], float]:
+    """Best-improvement hill climbing over add / drop / swap moves.
+
+    `evaluate` must return 0.0 (or lower) for infeasible chromosomes, so moves that break the
+    count or cost budget are never accepted. Returns the improved chromosome and its fitness.
+    """
+    current = list(chromosome)
+    current_fit = evaluate(current)
+    for _ in range(max_passes):
+        active = [i for i, b in enumerate(current) if b]
+        inactive = [i for i, b in enumerate(current) if not b]
+        best_move: Optional[List[int]] = None
+        best_fit = current_fit + 1e-9
+        candidates: List[List[int]] = []
+        for j in inactive:
+            add = list(current)
+            add[j] = 1
+            candidates.append(add)
+        for i in active:
+            drop = list(current)
+            drop[i] = 0
+            candidates.append(drop)
+            for j in inactive:
+                swap = list(drop)
+                swap[j] = 1
+                candidates.append(swap)
+        for cand in candidates:
+            f = evaluate(cand)
+            if f > best_fit:
+                best_fit, best_move = f, cand
+        if best_move is None:
+            break
+        current, current_fit = best_move, best_fit
+    return current, current_fit
+
+
 def initialize_population(
     pop_size: int,
     num_nodes: int,
@@ -161,6 +201,8 @@ def run_genetic_algorithm(
     cost_budget: Optional[float] = None,
     overlap_penalty: float = 0.0,
     initial_placements: Optional[List[List[str]]] = None,
+    local_search: bool = False,
+    local_search_interval: int = 5,
 ) -> Dict[str, Any]:
     """Runs Genetic Algorithm optimization to find optimal honeypot placement.
 
@@ -170,6 +212,10 @@ def run_genetic_algorithm(
     initial_placements: optional lists of node IDs (e.g. a greedy solution) injected into the
     initial population (after repair). With elitism this makes the GA a memetic refinement:
     it can never end worse than the best injected placement.
+
+    local_search: every `local_search_interval` generations (and on the last) the generation's
+    best individual is refined by add/drop/swap hill climbing (a memetic GA), which helps most on
+    large graphs where plain crossover/mutation under-searches.
     """
     rng = random.Random(seed)
     nodes = topology_data["nodes"]
@@ -207,6 +253,12 @@ def run_genetic_algorithm(
     best_overall_fitness = -1.0
     best_overall_chromosome: List[int] = []
 
+    def evaluate(chrom: List[int]) -> float:
+        return evaluate_placement_fitness(
+            chrom, topology_data, attack_paths, budget,
+            cost_budget=cost_budget, overlap_penalty=overlap_penalty,
+        )
+
     # 2. Generational evolution loop
     for gen in range(generations):
         # Evaluate fitness for all individuals
@@ -222,6 +274,13 @@ def run_genetic_algorithm(
         gen_best_fitness = max(fitnesses)
         gen_best_idx = fitnesses.index(gen_best_fitness)
         gen_best_chromosome = population[gen_best_idx]
+
+        if local_search and ((gen + 1) % local_search_interval == 0 or gen == generations - 1):
+            refined, refined_fit = swap_local_search(gen_best_chromosome, evaluate)
+            if refined_fit > gen_best_fitness + 1e-9:
+                population[gen_best_idx] = refined
+                fitnesses[gen_best_idx] = refined_fit
+                gen_best_fitness, gen_best_chromosome = refined_fit, refined
 
         if gen_best_fitness > best_overall_fitness:
             best_overall_fitness = gen_best_fitness
@@ -275,5 +334,6 @@ def run_genetic_algorithm(
             "seed": seed,
             "cost_budget": cost_budget,
             "overlap_penalty": overlap_penalty,
+            "local_search": local_search,
         },
     }

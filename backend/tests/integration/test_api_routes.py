@@ -139,3 +139,57 @@ def test_baselines_endpoint(client):
     data = res.json()
     assert "random" in data["results"]
     assert "degree" in data["results"]
+
+
+def test_optimize_constrained_mode_and_options(client):
+    topo_id = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 16, "seed": 7, "graph_type": "barabasi_albert", "m": 2},
+    ).json()["id"]
+
+    res = client.post(
+        "/api/optimize",
+        json={
+            "topology_id": topo_id,
+            "population_size": 20,
+            "generations": 8,
+            "seed": 7,
+            "cost_budget": 8,
+            "overlap_penalty": 0.6,
+            "local_search": True,
+            "seed_with_greedy": True,
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    costs = data["node_costs"]
+    assert sum(costs[n] for n in data["best_placement"]) <= 8
+    assert data["budget"] == len(data["best_placement"])
+    cmp = data["baseline_comparison"]
+    assert {"ga", "random", "degree", "greedy"} <= set(cmp)
+    # greedy-seeded GA can never be worse than greedy
+    assert data["best_fitness"] >= cmp["greedy"]["fitness"] - 1e-6
+    assert data["parameters"]["cost_budget"] == 8
+
+    too_small = client.post("/api/optimize", json={"topology_id": topo_id, "cost_budget": 1, "generations": 5})
+    assert too_small.status_code in (200, 400)  # 1 is allowed only if a cost-1 node exists
+
+    # plain count mode now also reports the stronger baselines
+    plain = client.post(
+        "/api/optimize",
+        json={"topology_id": topo_id, "budget": 3, "population_size": 20, "generations": 8},
+    ).json()
+    assert {"greedy", "betweenness", "exact"} <= set(plain["baseline_comparison"])
+    assert plain["node_costs"] is None
+
+
+def test_baselines_endpoint_new_methods(client):
+    topo_id = client.post(
+        "/api/topology/generate",
+        json={"num_nodes": 14, "seed": 3, "graph_type": "barabasi_albert", "m": 2},
+    ).json()["id"]
+    res = client.post("/api/baselines/run", json={"topology_id": topo_id, "budget": 3, "method": "all", "num_trials": 20})
+    assert res.status_code == 200
+    results = res.json()["results"]
+    assert {"random", "degree", "betweenness", "greedy", "exact"} <= set(results)
+    assert results["exact"]["fitness"] >= results["greedy"]["fitness"] - 1e-9

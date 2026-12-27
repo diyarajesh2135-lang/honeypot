@@ -158,8 +158,13 @@ def evaluate_constrained_seed(
         topo, paths, budget=num_nodes, seed=seed, cost_budget=cost_budget, overlap_penalty=overlap_penalty,
         initial_placements=[greedy["placement"]], **ga_params,
     )
+    ga_ls = run_genetic_algorithm(
+        topo, paths, budget=num_nodes, seed=seed, cost_budget=cost_budget, overlap_penalty=overlap_penalty,
+        local_search=True, **ga_params,
+    )
     row = {
         "ga": ga["best_fitness"],
+        "ga_ls": ga_ls["best_fitness"],
         "ga_seeded": seeded["best_fitness"],
         "greedy": greedy["fitness"],
         "degree": run_constrained_degree(topo, paths, cost_budget, overlap_penalty)["fitness"],
@@ -190,7 +195,7 @@ def run_constrained_evaluation(
         )
         for s in seeds
     ]
-    methods = ["ga", "ga_seeded", "greedy", "degree", "random"] + (
+    methods = ["ga", "ga_ls", "ga_seeded", "greedy", "degree", "random"] + (
         ["exact"] if rows and all("exact" in r for r in rows) else []
     )
     summary, versus_ga = _summarize(rows, methods)

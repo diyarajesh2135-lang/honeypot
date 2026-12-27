@@ -99,7 +99,12 @@ def run_constrained_random(
             if _cost_of(sel, costs) + costs[nid] <= cost_budget + EPS:
                 sel.append(nid)
         scores.append(_fit(sel, topo, paths, cost_budget, overlap_penalty))
-    return {"mean_fitness": round(float(np.mean(scores)), 6)}
+    return {
+        "mean_fitness": round(float(np.mean(scores)), 6),
+        "std_fitness": round(float(np.std(scores)), 6),
+        "min_fitness": round(float(np.min(scores)), 6),
+        "max_fitness": round(float(np.max(scores)), 6),
+    }
 
 
 def run_constrained_exact(
@@ -126,3 +131,26 @@ def run_constrained_exact(
 
     dfs(0, [], 0.0)
     return {"fitness": round(best["fitness"], 6), "placement": best["placement"]}
+
+
+def compare_constrained_strategies(
+    topo: Dict[str, Any],
+    paths: List[Dict[str, Any]],
+    cost_budget: float,
+    overlap_penalty: float,
+    ga_fitness: float,
+    ga_placement: List[str],
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Same shape as ``baselines.compare_all_strategies`` for the cost-constrained problem."""
+    greedy = run_constrained_greedy(topo, paths, cost_budget, overlap_penalty)
+    degree = run_constrained_degree(topo, paths, cost_budget, overlap_penalty)
+    rand = run_constrained_random(topo, paths, cost_budget, overlap_penalty, seed=seed)
+    exact = run_constrained_exact(topo, paths, cost_budget, overlap_penalty)
+    return {
+        "ga": {"fitness": round(ga_fitness, 6), "placement": ga_placement},
+        "random": rand,
+        "degree": {"fitness": degree["fitness"], "placement": degree["placement"]},
+        "greedy": {"fitness": greedy["fitness"], "placement": greedy["placement"]},
+        "exact": {"fitness": exact["fitness"], "placement": exact["placement"]} if exact else None,
+    }

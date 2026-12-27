@@ -37,6 +37,12 @@ export default function App() {
     mutation_rate: 0.05,
     crossover_rate: 0.8,
     seed: 42,
+    // Advanced options
+    use_cost_mode: false,
+    cost_budget: 10,
+    overlap_penalty: 0.3,
+    local_search: false,
+    seed_with_greedy: false,
   });
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [honeypotPlacement, setHoneypotPlacement] = useState([]);
@@ -108,6 +114,11 @@ export default function App() {
         mutation_rate: gaParams.mutation_rate,
         crossover_rate: gaParams.crossover_rate,
         seed: gaParams.seed,
+        local_search: gaParams.local_search,
+        seed_with_greedy: gaParams.seed_with_greedy,
+        ...(gaParams.use_cost_mode
+          ? { cost_budget: gaParams.cost_budget, overlap_penalty: gaParams.overlap_penalty }
+          : {}),
       });
 
       setOptimizationResult(result);

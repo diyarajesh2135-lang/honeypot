@@ -91,10 +91,18 @@ never ends worse than greedy.
 | 100 nodes Watts-Strogatz, 40 paths, cost 12, rho 0.9 (15 seeds) | 0.970 | 0.981 | 0.979 | 0.456 | 0.254 | - |
 
 Honest reading: on small and medium instances GA = greedy = optimum. On the largest instance the plain
-GA is significantly **worse** than greedy (p = 0.003: it is under-searching 100 nodes in 80 generations),
-and the greedy-seeded GA is better than the plain GA (p < 1e-4) and matches or slightly beats greedy
-(3 wins, 12 ties, 0 losses; p = 0.11, not significant). So a GA only pays off here as a refinement on top of a
-good constructive heuristic, and larger or harder instances are needed to show a real edge.
+GA is significantly **worse** than greedy (p = 0.003: it under-searches 100 nodes in 80 generations).
+Two fixes, 10 seeds on that instance (mean fitness): plain GA 0.970, GA with swap local search 0.977
+(beats plain GA on 8/10 seeds, p = 0.008, and is now statistically tied with greedy 0.980, p = 0.58),
+greedy-seeded GA 0.983 (best; beats plain GA 10/10). So a GA pays off here as a refinement on top of a
+good constructive heuristic; a decisive edge over greedy still needs harder instances.
+
+## API and UI
+`POST /api/optimize` accepts optional `cost_budget`, `overlap_penalty`, `local_search`, `seed_with_greedy`
+(when `cost_budget` is set it replaces `budget`; the response then includes `node_costs`). Every run now
+returns `greedy`, `betweenness` and (small graphs) `exact` baselines in `baseline_comparison`, and
+`POST /api/baselines/run` supports them too. The UI has an "Advanced options" panel and the comparison
+chart shows the extra baselines.
 
 ## Known limitations
 See [ROADMAP.md](ROADMAP.md).

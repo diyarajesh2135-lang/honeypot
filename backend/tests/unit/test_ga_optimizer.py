@@ -68,3 +68,23 @@ def test_ga_optimizer_run_and_convergence():
     # GA best fitness should be >= random baseline mean
     random_base = run_random_baseline(topo, paths, budget, num_trials=50, seed=42)
     assert result["best_fitness"] >= random_base["mean_fitness"]
+
+
+def test_swap_local_search_never_worsens_and_stays_feasible():
+    from app.core.attack_simulation import simulate_attack_paths
+    from app.core.fitness import evaluate_placement_fitness
+    from app.core.ga_optimizer import swap_local_search
+    from app.core.network_topology import generate_synthetic_network
+
+    topo = generate_synthetic_network(num_nodes=20, seed=11)
+    paths = simulate_attack_paths(topo, num_paths=8, seed=11)
+    budget = 3
+    chrom = [1, 1, 1] + [0] * 17
+
+    def ev(c):
+        return evaluate_placement_fitness(c, topo, paths, budget)
+
+    improved, fit = swap_local_search(chrom, ev)
+    assert fit >= ev(chrom)
+    assert sum(improved) <= budget
+    assert abs(fit - ev(improved)) < 1e-9

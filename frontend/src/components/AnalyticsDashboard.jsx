@@ -50,6 +50,18 @@ export default function AnalyticsDashboard({ optimizationResult }) {
     { name: 'Random (100 Trials)', score: parseFloat(randomMean.toFixed(2)), color: '#64748b' },
     { name: 'Degree Centrality', score: parseFloat(degreeScore.toFixed(2)), color: '#38bdf8' },
   ];
+  // Newer baselines are only present on runs made after they were added
+  const optionalBaselines = [
+    ['betweenness', 'Betweenness', '#a78bfa'],
+    ['greedy', 'Greedy', '#34d399'],
+    ['exact', 'Exact Optimum', '#f472b6'],
+  ];
+  optionalBaselines.forEach(([key, name, color]) => {
+    const fit = baseline_comparison?.[key]?.fitness;
+    if (typeof fit === 'number') {
+      comparisonData.push({ name, score: parseFloat((fit * 100).toFixed(2)), color });
+    }
+  });
 
   // Calculate gains
   const randomGain = randomMean > 0 ? (((gaScore - randomMean) / randomMean) * 100).toFixed(1) : '0';

@@ -1,3 +1,8 @@
+> **Archived build log.** This is the original walkthrough from the first build. It is kept for history only.
+> Several details are out of date: `d_v` is no longer near-constant, the evaluation now uses 20 seeds and more baselines,
+> and the headline IDS scores come from a random flow-level split, which is optimistic on CICIDS2017 (see ROADMAP.md).
+> For current results and instructions, see the [README](../README.md).
+
 # Optimal Honeypot Placement in a Network for Intrusion Detection
 
 A bio-inspired cybersecurity network defense system integrating **Genetic Algorithms (GA)** with a **Random Forest Intrusion Detection Classifier** trained on the genuine **CICIDS2017** benchmark dataset.

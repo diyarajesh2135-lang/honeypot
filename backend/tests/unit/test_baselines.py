@@ -57,3 +57,35 @@ def test_compare_all_strategies():
     assert "random" in comparison
     assert "degree" in comparison
     assert comparison["ga"]["fitness"] == 0.85
+
+
+def test_new_baselines_valid_and_ordered():
+    from app.core.baselines import (
+        run_betweenness_baseline,
+        run_greedy_baseline,
+        run_exact_baseline,
+    )
+
+    topo = generate_synthetic_network(num_nodes=14, seed=7)
+    paths = simulate_attack_paths(topo, num_paths=6, seed=7)
+    budget = 3
+
+    bet = run_betweenness_baseline(topo, paths, budget)
+    greedy = run_greedy_baseline(topo, paths, budget)
+    exact = run_exact_baseline(topo, paths, budget)
+
+    for res in (bet, greedy, exact):
+        assert len(set(res["placement"])) == budget
+        assert 0.0 <= res["fitness"] <= 1.0
+    # Exact is the true optimum; greedy has a (1 - 1/e) guarantee
+    assert exact["fitness"] >= greedy["fitness"] - 1e-9
+    assert exact["fitness"] >= bet["fitness"] - 1e-9
+    assert greedy["fitness"] >= (1 - 1 / 2.718281828) * exact["fitness"] - 1e-9
+
+
+def test_exact_baseline_skips_large_instances():
+    from app.core.baselines import run_exact_baseline
+
+    topo = generate_synthetic_network(num_nodes=40, seed=1)
+    paths = simulate_attack_paths(topo, num_paths=6, seed=1)
+    assert run_exact_baseline(topo, paths, budget=10, max_combinations=1000) is None

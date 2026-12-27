@@ -1,8 +1,8 @@
 # Roadmap / known gaps
 
 - `d_v` is near-constant across nodes (mean classifier probability ~0.99), so placement is driven by graph structure; make it heterogeneous.
-- Add stronger baselines: greedy marginal gain, betweenness centrality, exact solver on small graphs.
-- Report multi-seed means and confidence intervals, with significance tests.
+- ~~Stronger baselines and multi-seed statistics~~ done (see `scripts/run_evaluation.py`). Finding below: the objective saturates, so GA is statistically tied with greedy.
+- Make the problem harder so methods separate: lower/heterogeneous `d_v`, more attack paths, larger graphs, smaller budgets.
 - Evaluate the IDS with leave-one-attack-type-out / day-based splits (CICIDS2017 leakage risk).
 - Richer attacker model than 12 shortest-path-weighted paths.
 - Run training and optimisation as background jobs.

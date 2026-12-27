@@ -32,11 +32,20 @@ class NodeDetectionEstimator:
         node_ids: List[str],
         samples_per_node: int = 50,
         seed: int = 42,
+        mode: str = "per_type",
     ) -> Dict[str, float]:
         """Assigns real attack-flow samples from the held-out test set to each node
 
         and computes d_v = mean(predict_proba(attack)) over the assigned samples.
+
+        mode="per_type" (default): each node is exposed to a seeded profile of 1-3 attack
+        types chosen uniformly over *types* (not flow counts). Types the IDS finds hard
+        (Infiltration, SQL injection, Bot) pull d_v down, so d_v genuinely differs per node.
+        mode="uniform": legacy behaviour, 50 flows drawn from the pooled attack set, which
+        gives d_v ~ 0.99 for every node.
         """
+        if mode not in ("per_type", "uniform"):
+            raise ValueError("mode must be 'per_type' or 'uniform'")
         # Reload classifier model if not already loaded
         if not ids_classifier.is_trained:
             ids_classifier._load_if_exists()
@@ -55,10 +64,30 @@ class NodeDetectionEstimator:
 
         node_capabilities: Dict[str, float] = {}
 
+        type_to_idx = {}
+        if mode == "per_type" and "attack_type" in attacks_df.columns:
+            type_to_idx = {
+                t: np.flatnonzero((attacks_df["attack_type"] == t).to_numpy())
+                for t in sorted(attacks_df["attack_type"].unique())
+            }
+
         for idx, nid in enumerate(node_ids):
             # Seeded deterministic sampling per node
             node_rng = np.random.default_rng(seed + idx * 37)
-            sampled_indices = node_rng.choice(total_attacks, size=min(samples_per_node, total_attacks), replace=False)
+            if type_to_idx:
+                types = list(type_to_idx)
+                n_types = int(node_rng.integers(1, 4))
+                chosen = node_rng.choice(len(types), size=min(n_types, len(types)), replace=False)
+                per_type = max(1, samples_per_node // len(chosen))
+                parts = []
+                for ci in chosen:
+                    pool = type_to_idx[types[int(ci)]]
+                    parts.append(node_rng.choice(pool, size=per_type, replace=len(pool) < per_type))
+                sampled_indices = np.concatenate(parts)
+            else:
+                sampled_indices = node_rng.choice(
+                    total_attacks, size=min(samples_per_node, total_attacks), replace=False
+                )
             node_features = attacks_df.iloc[sampled_indices][feature_cols]
 
             # Predict probabilities of attack class

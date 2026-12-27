@@ -53,19 +53,24 @@ python -m scripts.run_evaluation --seeds 20 --nodes 50 --budget 5 --out results.
 One fresh topology per seed; reports mean, 95% t-interval, and paired Wilcoxon tests of GA vs
 greedy, betweenness, degree, random (and `--exact` brute force on small graphs).
 
-Result on 20 seeds, 50-node Barabasi-Albert, budget 5 (fitness, higher is better):
+Node detection capability `d_v` is now heterogeneous: each node is exposed to a seeded profile of 1-3
+CICIDS2017 attack types (chosen uniformly over types), and `d_v` is the IDS's mean attack probability on
+real held-out flows of those types. Hard types (Infiltration ~0.49, SQL injection ~0.65, Bot ~0.82) pull
+`d_v` down; easy ones (DDoS, FTP-Patator) are ~1.0. `mode="uniform"` restores the old near-constant behaviour.
 
-| method | mean | 95% CI |
-|---|---|---|
-| GA | 0.9957 | 0.9946-0.9969 |
-| greedy | 0.9956 | 0.9944-0.9968 |
-| degree | 0.9894 | 0.9870-0.9918 |
-| betweenness | 0.9715 | 0.9332-1.0098 (t-interval, exceeds 1 because of skew) |
-| random | 0.2551 | 0.2399-0.2702 |
+Results, 20 seeds each, mean fitness (higher is better):
 
-GA beats degree, betweenness and random on every seed (p < 1e-5) but is statistically tied
-with greedy (p = 0.96): the objective saturates near 1.0 because `d_v` is about 0.99 on every
-node. See the roadmap.
+| setting | GA | greedy | degree | betweenness | random | exact |
+|---|---|---|---|---|---|---|
+| 50 nodes, budget 5 | 0.976 | 0.974 | 0.919 | 0.906 | 0.234 | - |
+| 100 nodes, budget 2 | 0.800 | 0.799 | 0.758 | 0.729 | 0.053 | - |
+| 20 nodes, budget 3 | 0.943 | 0.942 | 0.922 | 0.919 | 0.357 | 0.943 |
+
+- GA beats degree, betweenness and random (Wilcoxon p < 0.01 in every setting).
+- GA matches the brute-force optimum on all 20 small instances.
+- GA is statistically tied with greedy (p = 0.18-0.78): greedy is within ~0.2% of GA. The objective is
+  monotone submodular, so greedy is near-optimal; the GA's advantage here is its flexibility (it could
+  handle non-submodular costs or constraints), not accuracy on this objective.
 
 ## Known limitations
 See [ROADMAP.md](ROADMAP.md).

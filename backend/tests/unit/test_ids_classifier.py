@@ -36,3 +36,18 @@ def test_node_detection_estimator():
     for nid, d_v in capabilities.items():
         assert nid in node_ids
         assert 0.0 <= d_v <= 1.0
+
+
+def test_per_type_d_v_is_heterogeneous_and_deterministic():
+    from app.core.data_loader import node_detection_estimator
+
+    ids = [str(i) for i in range(40)]
+    a = node_detection_estimator.compute_node_detection_capabilities(ids, seed=3)
+    b = node_detection_estimator.compute_node_detection_capabilities(ids, seed=3)
+    assert a == b
+    vals = list(a.values())
+    assert all(0.0 <= v <= 1.0 for v in vals)
+    assert max(vals) - min(vals) > 0.1  # real spread across nodes
+
+    legacy = node_detection_estimator.compute_node_detection_capabilities(ids, seed=3, mode="uniform")
+    assert max(legacy.values()) - min(legacy.values()) < max(vals) - min(vals)

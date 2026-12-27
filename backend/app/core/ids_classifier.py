@@ -44,9 +44,17 @@ class IDSClassifier:
     def is_trained(self) -> bool:
         return self.model is not None
 
-    def predict_attack_probability(self, features: Union[pd.DataFrame, np.ndarray]) -> np.ndarray:
+    def predict_attack_probability(
+        self,
+        features: Union[pd.DataFrame, np.ndarray],
+        already_scaled: bool = True,
+    ) -> np.ndarray:
         """Computes predict_proba for the attack class (label=1).
-        
+
+        The model was trained on StandardScaler-transformed features. The processed
+        parquet files are already scaled, hence ``already_scaled=True`` by default.
+        Pass ``already_scaled=False`` for raw flow features so the saved scaler is applied.
+
         Returns array of probabilities in [0.0, 1.0].
         """
         if not self.is_trained:
@@ -65,6 +73,11 @@ class IDSClassifier:
         # If 1D, reshape to 2D
         if len(features.shape) == 1:
             features = features.reshape(1, -1)
+
+        if not already_scaled:
+            if self.scaler is None:
+                raise RuntimeError("Raw features given but no fitted scaler is available.")
+            features = self.scaler.transform(features)
 
         # Get probabilities for class 1 (ATTACK)
         probs = self.model.predict_proba(features)

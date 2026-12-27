@@ -1,9 +1,12 @@
 """Synthetic network topology generator using NetworkX."""
 
+import logging
 import uuid
 import random
 from typing import Dict, List, Any, Optional
 import networkx as nx
+
+logger = logging.getLogger(__name__)
 
 
 def generate_synthetic_network(
@@ -24,8 +27,8 @@ def generate_synthetic_network(
     - 'watts_strogatz': Small-world graph with high clustering and short path lengths.
     - 'erdos_renyi': Random graph model.
     """
-    random.seed(seed)
-    
+    local_rng = random.Random(seed)
+
     if num_nodes < 5:
         raise ValueError("Network must have at least 5 nodes.")
 
@@ -49,8 +52,8 @@ def generate_synthetic_network(
         # Connect isolated components by adding bridging edges
         components = list(nx.connected_components(G))
         for i in range(len(components) - 1):
-            u = random.choice(list(components[i]))
-            v = random.choice(list(components[i + 1]))
+            u = local_rng.choice(list(components[i]))
+            v = local_rng.choice(list(components[i + 1]))
             G.add_edge(u, v)
 
     # 3. Compute centralities and node properties
@@ -62,8 +65,8 @@ def generate_synthetic_network(
     target_count = min(target_count, max(1, num_nodes // 10))
 
     entry_candidates = [str(node) for node, deg in sorted_by_degree[:entry_count * 2]]
-    random.seed(seed)
-    entry_nodes = random.sample(entry_candidates, min(entry_count, len(entry_candidates)))
+    entry_rng = random.Random(seed)
+    entry_nodes = entry_rng.sample(entry_candidates, min(entry_count, len(entry_candidates)))
 
     # Target nodes: High degree nodes (critical assets, databases, domain controllers)
     target_candidates = [
@@ -82,7 +85,8 @@ def generate_synthetic_network(
                 node_ids=all_node_ids,
                 seed=seed,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("Falling back to synthetic d_v values (ML estimator unavailable): %s", exc)
             detection_capabilities = None
 
     rng = random.Random(seed)
